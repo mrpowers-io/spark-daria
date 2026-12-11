@@ -2,66 +2,52 @@ package org.apache.spark.sql
 
 import org.apache.spark.sql.BebeFunctions.{assertNotNull, knownNotNull, knownNullable}
 import org.apache.spark.sql.functions.{col, struct, transform}
-import org.apache.spark.sql.types.{ArrayType, StructField, StructType}
+import org.apache.spark.sql.types.{ArrayType, DataType, StructField, StructType}
 
 object DataFrameExt {
 
   /**
    * Aligns the nullability of the columns in the original schema to match the target schema.
-   * Will still include columns that are not present in the original schema, but will not assert nullability on them.
-   * Will use target schema data types if they differ from the original schema.
+   * Array element nullability follows `containsNull`.
+   * Data types are not cast.
    */
   private def alignSchemaNullability(
       originalSchema: StructType,
       targetSchema: StructType,
       alignNotNullToNullable: Boolean
   ): Seq[Column] = {
-    def childFieldToCol(
-        orgChildField: Option[StructField],
-        targetChildField: StructField,
-        parentCol: Column,
-        firstLevel: Boolean = false
-    ): Column = {
-      orgChildField match {
-        case Some(oField) =>
-          val fieldCol = (oField.dataType, targetChildField.dataType) match {
-            case (orgStruct: StructType, tarStruct: StructType) =>
-              val fields = tarStruct.map { tarField =>
-                childFieldToCol(
-                  orgStruct.find(_.name == tarField.name),
-                  tarField,
-                  tarField.dataType match {
-                    case StructType(_) | ArrayType(_: StructType, _) => parentCol(tarField.name)
-                    case _                                           => parentCol
-                  }
-                ).as(tarField.name)
-              }
-
-              struct(fields: _*)
-            case (ArrayType(oInnerType, _), ArrayType(tInnerType, _)) =>
-              transform(
-                parentCol,
-                childCol => childFieldToCol(Some(oField.copy(dataType = oInnerType)), targetChildField.copy(dataType = tInnerType), childCol)
-              )
-            case _ if firstLevel  => parentCol
-            case _ if !firstLevel => parentCol(targetChildField.name)
-          }
-
-          val alignedField = (targetChildField.nullable, oField.nullable, alignNotNullToNullable) match {
-            case (false, true, _)     => assertNotNull(fieldCol)
-            case (true, false, true)  => knownNullable(fieldCol)
-            case (true, false, false) => fieldCol
-            case (false, false, _)    => knownNotNull(fieldCol)
-            case (true, true, _)      => knownNullable(fieldCol)
-          }
-
-          alignedField.as(targetChildField.name)
-        case None if firstLevel  => parentCol
-        case None if !firstLevel => parentCol(targetChildField.name)
+    def alignField(source: Option[StructField], target: StructField, value: Column): Column = {
+      val aligned = source match {
+        case Some(sf) => alignValue(value, sf.dataType, target.dataType, sf.nullable, target.nullable)
+        case None     => value
       }
+      aligned.as(target.name)
     }
 
-    targetSchema.map(tField => childFieldToCol(originalSchema.find(_.name == tField.name), tField, col(tField.name), firstLevel = true))
+    def alignValue(value: Column, source: DataType, target: DataType, sourceNullable: Boolean, targetNullable: Boolean): Column = {
+      val aligned = (source, target) match {
+        case (s: StructType, t: StructType) =>
+          val children = t.map(tf => alignField(s.find(_.name == tf.name), tf, value.getField(tf.name)))
+          struct(children: _*)
+        case (ArrayType(se, sContainsNull), ArrayType(te, tContainsNull)) =>
+          transform(value, e => alignValue(e, se, te, sContainsNull, tContainsNull))
+        case _ => value
+      }
+      withNullability(aligned, sourceNullable, targetNullable)
+    }
+
+    def withNullability(value: Column, sourceNullable: Boolean, targetNullable: Boolean): Column =
+      (targetNullable, sourceNullable, alignNotNullToNullable) match {
+        case (false, true, _)     => assertNotNull(value)
+        case (true, false, true)  => knownNullable(value)
+        case (true, false, false) => value
+        case (false, false, _)    => knownNotNull(value)
+        case (true, true, _)      => knownNullable(value)
+      }
+
+    targetSchema.map { tf =>
+      alignField(originalSchema.find(_.name == tf.name), tf, col(tf.name))
+    }
   }
 
   implicit class DataFrameMethods(df: DataFrame) {
