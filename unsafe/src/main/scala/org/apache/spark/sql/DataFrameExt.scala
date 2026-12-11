@@ -1,14 +1,14 @@
 package org.apache.spark.sql
 
 import org.apache.spark.sql.BebeFunctions.{assertNotNull, knownNotNull, knownNullable}
-import org.apache.spark.sql.functions.{col, struct, transform}
+import org.apache.spark.sql.functions.{col, struct, transform, when}
 import org.apache.spark.sql.types.{ArrayType, DataType, StructField, StructType}
 
 object DataFrameExt {
 
   /**
    * Aligns the nullability of the columns in the original schema to match the target schema.
-   * Array element nullability follows `containsNull`.
+   * Null parent structs stay null; array element nullability follows `containsNull`.
    * Data types are not cast.
    */
   private def alignSchemaNullability(
@@ -28,7 +28,8 @@ object DataFrameExt {
       val aligned = (source, target) match {
         case (s: StructType, t: StructType) =>
           val children = t.map(tf => alignField(s.find(_.name == tf.name), tf, value.getField(tf.name)))
-          struct(children: _*)
+          val fields   = struct(children: _*)
+          if (sourceNullable) when(value.isNotNull, fields) else fields
         case (ArrayType(se, sContainsNull), ArrayType(te, tContainsNull)) =>
           transform(value, e => alignValue(e, se, te, sContainsNull, tContainsNull))
         case _ => value

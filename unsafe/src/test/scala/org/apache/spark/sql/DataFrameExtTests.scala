@@ -941,6 +941,57 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
 
         assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
       }
+
+      "keep null parent struct with non nullable children null" - {
+        val schema         = StructType(Seq(StructField("opt", StructType(Seq(StructField("code", StringType))))))
+        val expectedSchema = StructType(Seq(StructField("opt", StructType(Seq(StructField("code", StringType, nullable = false))))))
+        val data           = Seq(Row(null))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(data), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
+
+      "fail when a present struct has a null non nullable child" - {
+        val schema         = StructType(Seq(StructField("opt", StructType(Seq(StructField("code", StringType))))))
+        val expectedSchema = StructType(Seq(StructField("opt", StructType(Seq(StructField("code", StringType, nullable = false))))))
+        val data           = Seq(Row(Row(null)))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val e = intercept[Exception] {
+          df.collect()
+        }
+        val causes   = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).toSeq
+        val messages = causes.flatMap(c => Option(c.getMessage)).map(_.toLowerCase)
+
+        assert(messages.exists(_.contains("null value appeared in non-nullable field")))
+      }
+
+      "fail when a null array element is aligned to containsNull = false" - {
+        val element        = StructType(Seq(StructField("p", StringType)))
+        val schema         = StructType(Seq(StructField("l", ArrayType(element))))
+        val expectedSchema = StructType(Seq(StructField("l", ArrayType(element, containsNull = false))))
+        val data           = Seq(Row(Seq(null)))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val e = intercept[Exception] {
+          df.collect()
+        }
+        val causes   = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).toSeq
+        val messages = causes.flatMap(c => Option(c.getMessage)).map(_.toLowerCase)
+
+        assert(messages.exists(_.contains("null value appeared in non-nullable field")))
+      }
     }
   }
 }
