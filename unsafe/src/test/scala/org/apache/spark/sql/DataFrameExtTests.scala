@@ -992,6 +992,37 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
 
         assert(messages.exists(_.contains("null value appeared in non-nullable field")))
       }
+
+      "fill target fields missing from the original schema with nulls" - {
+        val schema         = StructType(Seq(StructField("id", IntegerType), StructField("n", StructType(Seq(StructField("code", StringType))))))
+        val nested         = StructType(Seq(StructField("code", StringType), StructField("name", StringType)))
+        val expectedSchema = StructType(Seq(StructField("id", IntegerType), StructField("n", nested), StructField("missing", StringType)))
+        val data           = Seq(Row(1, Row("AU")))
+
+        val expectedData = Seq(Row(1, Row("AU", null), null))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(expectedData), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
+
+      "reject non nullable target fields missing from the original schema" - {
+        val schema         = StructType(Seq(StructField("id", IntegerType)))
+        val expectedSchema = StructType(Seq(StructField("id", IntegerType), StructField("missing", StringType, nullable = false)))
+        val data           = Seq(Row(1))
+
+        val df = spark.createDataFrame(spark.sparkContext.parallelize(data), schema)
+
+        val e = intercept[IllegalArgumentException] {
+          df.toSchemaWithNullabilityAligned(expectedSchema)
+        }
+
+        assert(e.getMessage == "Non-nullable field `missing` is missing from the original schema")
+      }
     }
   }
 }

@@ -1,13 +1,14 @@
 package org.apache.spark.sql
 
 import org.apache.spark.sql.BebeFunctions.{assertNotNull, knownNotNull, knownNullable}
-import org.apache.spark.sql.functions.{col, struct, transform, when}
+import org.apache.spark.sql.functions.{col, lit, struct, transform, when}
 import org.apache.spark.sql.types.{ArrayType, DataType, StructField, StructType}
 
 object DataFrameExt {
 
   /**
    * Aligns the nullability of the columns in the original schema to match the target schema.
+   * Target fields missing from the original schema are filled with typed nulls (non-nullable ones are rejected).
    * Null parent structs stay null; array element nullability follows `containsNull`.
    * Data types are not cast.
    */
@@ -18,8 +19,9 @@ object DataFrameExt {
   ): Seq[Column] = {
     def alignField(source: Option[StructField], target: StructField, value: Column): Column = {
       val aligned = source match {
-        case Some(sf) => alignValue(value, sf.dataType, target.dataType, sf.nullable, target.nullable)
-        case None     => value
+        case Some(sf)                => alignValue(value, sf.dataType, target.dataType, sf.nullable, target.nullable)
+        case None if target.nullable => lit(null).cast(target.dataType)
+        case None                    => throw new IllegalArgumentException(s"Non-nullable field `${target.name}` is missing from the original schema")
       }
       aligned.as(target.name)
     }
