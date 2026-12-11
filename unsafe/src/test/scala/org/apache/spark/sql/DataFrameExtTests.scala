@@ -911,6 +911,36 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
           ignoreNullable = false
         )
       }
+
+      "align top level arrays of primitives" - {
+        val schema         = StructType(Seq(StructField("tags", ArrayType(StringType))))
+        val expectedSchema = StructType(Seq(StructField("tags", ArrayType(StringType, containsNull = false), nullable = false)))
+        val data           = Seq(Row(Seq("a")))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(data), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
+
+      "align arrays of primitives nested in structs" - {
+        val sourceTags     = StructField("tags", ArrayType(StringType))
+        val targetTags     = StructField("tags", ArrayType(StringType, containsNull = false), nullable = false)
+        val schema         = StructType(Seq(StructField("n", StructType(Seq(sourceTags)))))
+        val expectedSchema = StructType(Seq(StructField("n", StructType(Seq(targetTags)), nullable = false)))
+        val data           = Seq(Row(Row(Seq("a"))))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(data), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
     }
   }
 }
