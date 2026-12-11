@@ -1,15 +1,15 @@
 package org.apache.spark.sql
 
 import org.apache.spark.sql.BebeFunctions.{assertNotNull, knownNotNull, knownNullable}
-import org.apache.spark.sql.functions.{col, lit, struct, transform, when}
-import org.apache.spark.sql.types.{ArrayType, DataType, StructField, StructType}
+import org.apache.spark.sql.functions.{col, lit, struct, transform, transform_keys, transform_values, when}
+import org.apache.spark.sql.types.{ArrayType, DataType, MapType, StructField, StructType}
 
 object DataFrameExt {
 
   /**
    * Aligns the nullability of the columns in the original schema to match the target schema.
    * Target fields missing from the original schema are filled with typed nulls (non-nullable ones are rejected).
-   * Null parent structs stay null; array element nullability follows `containsNull`.
+   * Null parent structs stay null; array/map value nullability follows `containsNull` / `valueContainsNull`.
    * Data types are not cast.
    */
   private def alignSchemaNullability(
@@ -34,10 +34,24 @@ object DataFrameExt {
           if (sourceNullable) when(value.isNotNull, fields) else fields
         case (ArrayType(se, sContainsNull), ArrayType(te, tContainsNull)) =>
           transform(value, e => alignValue(e, se, te, sContainsNull, tContainsNull))
+        case (s: MapType, t: MapType) =>
+          val keysAligned = alignMapKeys(value, s.keyType, t.keyType)
+          alignMapValues(keysAligned, s, t)
         case _ => value
       }
       withNullability(aligned, sourceNullable, targetNullable)
     }
+
+    // Keys are never null, so the map is only rebuilt when key types differ.
+    def alignMapKeys(map: Column, source: DataType, target: DataType): Column =
+      if (source == target) map
+      else transform_keys(map, (k, _) => alignValue(k, source, target, sourceNullable = false, targetNullable = false))
+
+    def alignMapValues(map: Column, source: MapType, target: MapType): Column =
+      transform_values(
+        map,
+        (_, v) => alignValue(v, source.valueType, target.valueType, source.valueContainsNull, target.valueContainsNull)
+      )
 
     def withNullability(value: Column, sourceNullable: Boolean, targetNullable: Boolean): Column =
       (targetNullable, sourceNullable, alignNotNullToNullable) match {

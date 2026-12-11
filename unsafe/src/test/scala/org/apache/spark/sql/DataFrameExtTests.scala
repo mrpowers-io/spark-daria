@@ -1038,6 +1038,22 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
 
         assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false, ignoreMetadata = false)
       }
+
+      "align struct values inside maps" - {
+        val entry          = StructType(Seq(StructField("p", StringType)))
+        val strictEntry    = StructType(Seq(StructField("p", StringType, nullable = false)))
+        val schema         = StructType(Seq(StructField("m", MapType(StringType, entry))))
+        val expectedSchema = StructType(Seq(StructField("m", MapType(StringType, strictEntry, valueContainsNull = false))))
+        val data           = Seq(Row(Map("k" -> Row("v"))))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(data), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
     }
   }
 }
