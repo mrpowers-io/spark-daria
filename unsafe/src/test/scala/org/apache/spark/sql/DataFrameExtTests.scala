@@ -911,6 +911,22 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
           ignoreNullable = false
         )
       }
+
+      "align arrays of primitives at top level and inside structs" - {
+        val sourceTags     = StructField("tags", ArrayType(StringType))
+        val targetTags     = StructField("tags", ArrayType(StringType, containsNull = false), nullable = false)
+        val schema         = StructType(Seq(sourceTags, StructField("n", StructType(Seq(sourceTags)))))
+        val expectedSchema = StructType(Seq(targetTags, StructField("n", StructType(Seq(targetTags)), nullable = false)))
+        val data           = Seq(Row(Seq("a"), Row(Seq("b"))))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(data), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
     }
   }
 }
