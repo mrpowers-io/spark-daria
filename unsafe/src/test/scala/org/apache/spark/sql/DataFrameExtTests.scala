@@ -1023,6 +1023,21 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
 
         assert(e.getMessage == "Non-nullable field `missing` is missing from the original schema")
       }
+
+      "preserve target metadata and support names with dots" - {
+        val meta           = new MetadataBuilder().putString("comment", "carrier").build()
+        val schema         = StructType(Seq(StructField("a.b", StringType)))
+        val expectedSchema = StructType(Seq(StructField("a.b", StringType, nullable = false, meta)))
+        val data           = Seq(Row("x"))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(data), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false, ignoreMetadata = false)
+      }
     }
   }
 }

@@ -23,7 +23,7 @@ object DataFrameExt {
         case None if target.nullable => lit(null).cast(target.dataType)
         case None                    => throw new IllegalArgumentException(s"Non-nullable field `${target.name}` is missing from the original schema")
       }
-      aligned.as(target.name)
+      aligned.as(target.name, target.metadata)
     }
 
     def alignValue(value: Column, source: DataType, target: DataType, sourceNullable: Boolean, targetNullable: Boolean): Column = {
@@ -49,7 +49,8 @@ object DataFrameExt {
       }
 
     targetSchema.map { tf =>
-      alignField(originalSchema.find(_.name == tf.name), tf, col(tf.name))
+      val column = col(s"`${tf.name.replace("`", "``")}`")
+      alignField(originalSchema.find(_.name == tf.name), tf, column)
     }
   }
 
