@@ -17,40 +17,40 @@ object DataFrameExt {
       targetSchema: StructType,
       alignNotNullToNullable: Boolean
   ): Seq[Column] = {
-    def alignField(source: Option[StructField], target: StructField, value: Column): Column = {
+    def alignField(source: Option[StructField], target: StructField, value: Column, path: String): Column = {
       val aligned = source match {
-        case Some(sf)                => alignValue(value, sf.dataType, target.dataType, sf.nullable, target.nullable)
+        case Some(sf)                => alignValue(value, sf.dataType, target.dataType, sf.nullable, target.nullable, path)
         case None if target.nullable => lit(null).cast(target.dataType)
-        case None                    => throw new IllegalArgumentException(s"Non-nullable field `${target.name}` is missing from the original schema")
+        case None                    => throw new IllegalArgumentException(s"Non-nullable field `$path` is missing from the original schema")
       }
       aligned.as(target.name, target.metadata)
     }
 
-    def alignValue(value: Column, source: DataType, target: DataType, sourceNullable: Boolean, targetNullable: Boolean): Column = {
+    def alignValue(value: Column, source: DataType, target: DataType, sourceNullable: Boolean, targetNullable: Boolean, path: String): Column = {
       val aligned = (source, target) match {
         case (s: StructType, t: StructType) =>
-          val children = t.map(tf => alignField(s.find(_.name == tf.name), tf, value.getField(tf.name)))
+          val children = t.map(tf => alignField(s.find(_.name == tf.name), tf, value.getField(tf.name), s"$path.${tf.name}"))
           val fields   = struct(children: _*)
           if (sourceNullable) when(value.isNotNull, fields) else fields
         case (ArrayType(se, sContainsNull), ArrayType(te, tContainsNull)) =>
-          transform(value, e => alignValue(e, se, te, sContainsNull, tContainsNull))
+          transform(value, e => alignValue(e, se, te, sContainsNull, tContainsNull, s"$path[]"))
         case (s: MapType, t: MapType) =>
-          val keysAligned = alignMapKeys(value, s.keyType, t.keyType)
-          alignMapValues(keysAligned, s, t)
+          val keysAligned = alignMapKeys(value, s.keyType, t.keyType, path)
+          alignMapValues(keysAligned, s, t, path)
         case _ => value
       }
       withNullability(aligned, sourceNullable, targetNullable)
     }
 
     // Keys are never null, so the map is only rebuilt when key types differ.
-    def alignMapKeys(map: Column, source: DataType, target: DataType): Column =
+    def alignMapKeys(map: Column, source: DataType, target: DataType, path: String): Column =
       if (source == target) map
-      else transform_keys(map, (k, _) => alignValue(k, source, target, sourceNullable = false, targetNullable = false))
+      else transform_keys(map, (k, _) => alignValue(k, source, target, sourceNullable = false, targetNullable = false, s"$path{key}"))
 
-    def alignMapValues(map: Column, source: MapType, target: MapType): Column =
+    def alignMapValues(map: Column, source: MapType, target: MapType, path: String): Column =
       transform_values(
         map,
-        (_, v) => alignValue(v, source.valueType, target.valueType, source.valueContainsNull, target.valueContainsNull)
+        (_, v) => alignValue(v, source.valueType, target.valueType, source.valueContainsNull, target.valueContainsNull, s"$path{value}")
       )
 
     def withNullability(value: Column, sourceNullable: Boolean, targetNullable: Boolean): Column =
@@ -64,7 +64,7 @@ object DataFrameExt {
 
     targetSchema.map { tf =>
       val column = col(s"`${tf.name.replace("`", "``")}`")
-      alignField(originalSchema.find(_.name == tf.name), tf, column)
+      alignField(originalSchema.find(_.name == tf.name), tf, column, tf.name)
     }
   }
 

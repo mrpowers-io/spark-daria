@@ -1054,6 +1054,21 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
 
         assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
       }
+
+      "report the full path of missing nested fields" - {
+        val schema         = StructType(Seq(StructField("n", StructType(Seq(StructField("code", StringType))))))
+        val nested         = StructType(Seq(StructField("code", StringType), StructField("name", StringType, nullable = false)))
+        val expectedSchema = StructType(Seq(StructField("n", nested)))
+        val data           = Seq(Row(Row("AU")))
+
+        val df = spark.createDataFrame(spark.sparkContext.parallelize(data), schema)
+
+        val e = intercept[IllegalArgumentException] {
+          df.toSchemaWithNullabilityAligned(expectedSchema)
+        }
+
+        assert(e.getMessage == "Non-nullable field `n.name` is missing from the original schema")
+      }
     }
   }
 }
