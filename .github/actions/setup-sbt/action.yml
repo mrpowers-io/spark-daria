@@ -1,0 +1,28 @@
+name: Set up sbt
+description: Install Java and sbt and cache build dependencies
+inputs:
+  java:
+    description: JDK major version
+    required: true
+  spark:
+    description: Spark version
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java }}
+    - uses: sbt/setup-sbt@v1
+      with:
+        sbt-runner-version: '1.11.0'
+        disk-cache: 'false'
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.sbt/boot
+          ~/.ivy2/cache
+          ~/.cache/coursier
+        key: sbt-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java }}-spark${{ inputs.spark }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', '.scalafmt.conf') }}

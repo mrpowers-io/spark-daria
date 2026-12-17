@@ -14,8 +14,11 @@ jobs:
         spark: ["3.2.4", "3.3.4", "3.4.3", "3.5.3"]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v1
-      - uses: olafurpg/setup-scala@v10
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-sbt
+        with:
+          java: '8'
+          spark: ${{ matrix.spark }}
       - name: Test
         run: sbt -Dspark.testVersion=${{ matrix.spark }} +"project bebe" test
       - name: Code Quality

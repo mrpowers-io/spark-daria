@@ -1,4 +1,4 @@
-﻿name: Release
+name: Release
 on:
   push:
     tags: [ "*" ]
@@ -8,11 +8,11 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: coursier/setup-action@v1
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-sbt
         with:
-          jvm: zulu:11
-          apps: sbt:1.11.0 scala scalafmt
+          java: '11'
+          spark: '3.5.3'
       - run: sbt -Dsun.net.client.defaultReadTimeout=60000 -Dsun.net.client.defaultConnectTimeout=60000 -Dspark.version=3.5.3 -v ci-release
         env:
           PGP_PASSPHRASE: ${{secrets.PGP_PASSPHRASE}}
