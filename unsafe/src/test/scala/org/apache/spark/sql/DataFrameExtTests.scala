@@ -1069,6 +1069,66 @@ object DataFrameExtTests extends TestSuite with DataFrameComparer with ColumnCom
 
         assert(e.getMessage == "Non-nullable field `n.name` is missing from the original schema")
       }
+
+      "reject mismatched data types" - {
+        val schema         = StructType(Seq(StructField("n", StructType(Seq(StructField("a", StringType))))))
+        val expectedSchema = StructType(Seq(StructField("n", StructType(Seq(StructField("a", IntegerType))))))
+        val data           = Seq(Row(Row("x")))
+
+        val df = spark.createDataFrame(spark.sparkContext.parallelize(data), schema)
+
+        val e = intercept[IllegalArgumentException] {
+          df.toSchemaWithNullabilityAligned(expectedSchema)
+        }
+
+        assert(e.getMessage == "Field `n.a` has type string, expected int")
+      }
+      "cast mismatched leaf types when castMismatchedTypes is enabled" - {
+        val schema         = StructType(Seq(StructField("n", StructType(Seq(StructField("a", StringType))))))
+        val expectedSchema = StructType(Seq(StructField("n", StructType(Seq(StructField("a", IntegerType))))))
+        val data           = Seq(Row(Row("12")))
+
+        val expectedData = Seq(Row(Row(12)))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema, castMismatchedTypes = true)
+
+        val expectedDF = spark.createDataFrame(spark.sparkContext.parallelize(expectedData), expectedSchema)
+
+        assertSmallDataFrameEquality(df, expectedDF, ignoreNullable = false)
+      }
+
+      "fail when a cast yields null for a non nullable target" - {
+        val schema         = StructType(Seq(StructField("a", StringType, nullable = false)))
+        val expectedSchema = StructType(Seq(StructField("a", IntegerType, nullable = false)))
+        val data           = Seq(Row("abc"))
+
+        val df = spark
+          .createDataFrame(spark.sparkContext.parallelize(data), schema)
+          .toSchemaWithNullabilityAligned(expectedSchema, castMismatchedTypes = true)
+
+        val e = intercept[Exception] {
+          df.collect()
+        }
+        val causes   = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).toSeq
+        val messages = causes.flatMap(c => Option(c.getMessage)).map(_.toLowerCase)
+
+        assert(messages.exists(_.contains("null value appeared in non-nullable field")))
+      }
+      "reject leaf types that cannot be cast when castMismatchedTypes is enabled" - {
+        val schema         = StructType(Seq(StructField("n", StructType(Seq(StructField("a", BooleanType))))))
+        val expectedSchema = StructType(Seq(StructField("n", StructType(Seq(StructField("a", DateType))))))
+        val data           = Seq(Row(Row(true)))
+
+        val df = spark.createDataFrame(spark.sparkContext.parallelize(data), schema)
+
+        val e = intercept[IllegalArgumentException] {
+          df.toSchemaWithNullabilityAligned(expectedSchema, castMismatchedTypes = true)
+        }
+
+        assert(e.getMessage == "Field `n.a` has type boolean, which cannot be cast to date")
+      }
     }
   }
 }
