@@ -1,0 +1,51 @@
+name: Set up sbt
+description: Install Java and sbt and resolve dependencies before testing or publishing
+inputs:
+  java:
+    description: JDK major version
+    required: true
+  spark:
+    description: Spark version
+    required: true
+  project:
+    description: sbt project to resolve, or root for cross-publishing
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java }}
+    - uses: sbt/setup-sbt@v1
+      with:
+        sbt-runner-version: '1.11.0'
+        disk-cache: 'false'
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.sbt/boot
+          ~/.ivy2/cache
+          ~/.cache/coursier
+        key: sbt-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java }}-spark${{ inputs.spark }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', '.scalafmt.conf') }}
+    - name: Resolve dependencies
+      shell: bash
+      env:
+        SPARK_VERSION: ${{ inputs.spark }}
+        SBT_PROJECT: ${{ inputs.project }}
+      run: |
+        task=update
+        if [[ "$SBT_PROJECT" == root ]]; then
+          task=+update
+        fi
+        for delay in 10 30 0; do
+          if sbt -Dspark.testVersion="$SPARK_VERSION" "project $SBT_PROJECT" "$task"; then
+            exit 0
+          fi
+          if [[ "$delay" == 0 ]]; then
+            exit 1
+          fi
+          echo "::warning::Dependency resolution failed. Retrying in ${delay}s."
+          sleep "$delay"
+        done
