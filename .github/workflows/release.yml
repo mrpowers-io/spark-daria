@@ -13,7 +13,6 @@ jobs:
         with:
           java: '11'
           spark: '3.5.3'
-          project: root
       - run: sbt -Dsun.net.client.defaultReadTimeout=60000 -Dsun.net.client.defaultConnectTimeout=60000 -Dspark.version=3.5.3 -v ci-release
         env:
           PGP_PASSPHRASE: ${{secrets.PGP_PASSPHRASE}}

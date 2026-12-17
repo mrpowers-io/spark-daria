@@ -19,7 +19,6 @@ jobs:
         with:
           java: '8'
           spark: ${{ matrix.spark }}
-          project: core
       - name: Test
         run: sbt -Dspark.testVersion=${{ matrix.spark }} +"project core" test
       - name: Code Quality
